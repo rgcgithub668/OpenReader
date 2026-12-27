@@ -1,6 +1,7 @@
 package com.openreader.app.data
 
 import com.openreader.app.data.db.AppDatabase
+import com.openreader.app.data.db.BookEntity
 import com.openreader.app.data.db.HistoryEntity
 import com.openreader.app.data.db.HistoryKind
 import kotlinx.coroutines.flow.Flow

@@ -264,9 +264,10 @@ class PlaybackEngine(
     }
 
     private fun buildItems(text: String): List<SentenceItem> {
-        return SentenceSplitter.split(text) { raw ->
-            TextNormalizer.normalize(raw, normalizerConfig, lexicon)
-        }
+        return SentenceSplitter.split(
+            text = text,
+            normalize = { raw -> TextNormalizer.normalize(raw, normalizerConfig, lexicon) }
+        )
     }
 
     /** 规范化配置或词典变化后，只重算 spoken，display 与句索引保持不变。 */

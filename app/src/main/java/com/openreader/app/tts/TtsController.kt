@@ -89,7 +89,6 @@ class TtsController(context: Context) {
                         } ?: emptyList()
                         _voices.value = opts
                         applyVoice(engine)
-                        engine.setVolume(volume)
                         _engineLabel.value = try {
                             engine.defaultEngine
                         } catch (e: Exception) {
@@ -125,10 +124,7 @@ class TtsController(context: Context) {
 
     fun setVolume(value: Float) {
         volume = value.coerceIn(0f, 1f)
-        try {
-            tts?.setVolume(volume)
-        } catch (e: Exception) {
-        }
+        // TextToSpeech 无 setVolume；音量在 speak() 时通过 KEY_PARAM_VOLUME 传入
     }
 
     fun setVoice(name: String?) {
@@ -154,6 +150,8 @@ class TtsController(context: Context) {
             val params = Bundle()
             @Suppress("DEPRECATION")
             params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
+            @Suppress("DEPRECATION")
+            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume)
             engine.speak(text, if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, params, utteranceId)
         } catch (e: Exception) {
             callback?.onTtsError(utteranceId)
