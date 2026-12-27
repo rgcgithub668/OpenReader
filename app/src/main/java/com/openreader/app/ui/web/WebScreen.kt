@@ -2,6 +2,7 @@ package com.openreader.app.ui.web
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -272,9 +273,22 @@ fun WebScreen(
                     settings.useWideViewPort = true
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
-                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.javaScriptCanOpenWindowsAutomatically = false
+                    settings.setGeolocationEnabled(false)
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
 
                     webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): Boolean {
+                            val target = request?.url?.toString() ?: return false
+                            // 只允许 http/https 导航，拦截 file://、content://、javascript:、intent: 等
+                            return !UrlPolicy.isHttpUrl(target)
+                        }
+
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                             super.onPageStarted(view, url, favicon)
                             val u = url ?: return
@@ -319,6 +333,11 @@ fun WebScreen(
 
                         override fun onReceivedTitle(view: WebView?, title: String?) {
                             if (!title.isNullOrBlank()) viewModel.onTitle(title)
+                        }
+
+                        override fun onPermissionRequest(request: PermissionRequest) {
+                            // 小说阅读不需要摄像头/麦克风/定位，一律拒绝网页权限申请
+                            request.deny()
                         }
                     }
 

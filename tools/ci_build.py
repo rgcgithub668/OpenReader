@@ -232,7 +232,12 @@ def download_artifact(owner, repo_name, run_id, token):
     if not items:
         die("未找到构建产物 artifact")
     art = next((a for a in items if "apk" in a["name"].lower()), items[0])
-    req = urllib.request.Request(art["download_url"], headers={"User-Agent": "OpenReader-CI-Builder/1.0"})
+    # /actions/runs/{id}/artifacts 不返回 download_url，需用 /actions/artifacts/{id}/zip 换重定向
+    dl_url = art.get("download_url") or f"{API}{base}/actions/artifacts/{art['id']}/zip"
+    headers = {"User-Agent": "OpenReader-CI-Builder/1.0"}
+    if dl_url.startswith(API):
+        headers["Authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(dl_url, headers=headers)
     try:
         resp = NO_REDIRECT.open(req, timeout=120)
         loc = resp.headers.get("Location")
