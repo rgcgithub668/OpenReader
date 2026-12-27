@@ -231,7 +231,8 @@ def download_artifact(owner, repo_name, run_id, token):
     items = arts.get("artifacts", [])
     if not items:
         die("未找到构建产物 artifact")
-    art = next((a for a in items if "apk" in a["name"].lower()), items[0])
+    art = next((a for a in items if "release" in a["name"].lower() and "apk" in a["name"].lower()),
+               next((a for a in items if "apk" in a["name"].lower()), items[0]))
     # /actions/runs/{id}/artifacts 不返回 download_url，需用 /actions/artifacts/{id}/zip 换重定向
     dl_url = art.get("download_url") or f"{API}{base}/actions/artifacts/{art['id']}/zip"
     headers = {"User-Agent": "OpenReader-CI-Builder/1.0"}
@@ -259,7 +260,7 @@ def download_artifact(owner, repo_name, run_id, token):
     verify = next((p for p in OUT_DIR.rglob("verification.txt")), None)
     if not apk:
         die("产物中未找到 APK")
-    target = ROOT / "OpenReader-debug.apk"
+    target = ROOT / ("OpenReader-release.apk" if "release" in art["name"].lower() else "OpenReader-debug.apk")
     shutil.copy2(apk, target)
     if verify:
         shutil.copy2(verify, ROOT / "OpenReader-verification.txt")

@@ -186,7 +186,7 @@ class CacheManager(
 
         val result = withContext(Dispatchers.IO) {
             try {
-                val html = PageFetcher.get(sourceUrl)
+                val html = PageFetcher.get(sourceUrl, store.httpsOnly.first())
                 val article = ArticleExtractor.extract(html, sourceUrl, manual = true)
                 if (article == null) Result.failure<String>(IllegalStateException("未识别到正文"))
                 else Result.success(article.text)
@@ -224,7 +224,7 @@ class CacheManager(
         val chapter = repo.getChapter(bookId, idx) ?: return@withContext false
         val url = chapter.sourceUrl ?: return@withContext false
         try {
-            val html = PageFetcher.get(url)
+            val html = PageFetcher.get(url, store.httpsOnly.first())
             val article = ArticleExtractor.extract(html, url, manual = true)
             if (article == null) {
                 _message.value = "未识别到正文"

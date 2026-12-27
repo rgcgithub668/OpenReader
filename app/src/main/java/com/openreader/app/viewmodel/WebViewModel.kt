@@ -14,8 +14,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,6 +48,9 @@ class WebViewModel(app: Application, initialUrl: String) : AndroidViewModel(app)
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message
+
+    val httpsOnly: StateFlow<Boolean> = graph.store.httpsOnly
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private var errorForUrl: String? = null
     private var handledUrl: String? = null
@@ -83,11 +88,23 @@ class WebViewModel(app: Application, initialUrl: String) : AndroidViewModel(app)
     suspend fun resolveAddress(input: String): String? {
         val text = input.trim()
         if (text.isEmpty()) return null
+        val onlyHttps = graph.store.httpsOnly.first()
         val direct = UrlPolicy.normalizeInputUrl(text)
-        if (direct != null) return direct
+        if (direct != null) {
+            if (!UrlPolicy.isAllowed(direct, onlyHttps)) {
+                _message.value = "已开启仅 HTTPS，已拦截明文链接"
+                return null
+            }
+            return direct
+        }
         val engine = SearchEngine.fromId(graph.store.searchEngine.first())
+        val searchUrl = engine.buildUrl(text)
+        if (!UrlPolicy.isAllowed(searchUrl, onlyHttps)) {
+            _message.value = "已开启仅 HTTPS，已拦截明文链接"
+            return null
+        }
         viewModelScope.launch { graph.history.recordSearch(text) }
-        return engine.buildUrl(text)
+        return searchUrl
     }
 
     /**

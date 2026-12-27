@@ -14,8 +14,8 @@ object PageFetcher {
         "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
     @Throws(IOException::class)
-    fun get(url: String): String {
-        if (!UrlPolicy.isHttpUrl(url)) throw IOException("无效链接")
+    fun get(url: String, httpsOnly: Boolean = false): String {
+        if (!UrlPolicy.isAllowed(url, httpsOnly)) throw IOException("链接被拦截或无效")
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000
             readTimeout = 20_000

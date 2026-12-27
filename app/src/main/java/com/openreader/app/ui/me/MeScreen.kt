@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.RecordVoiceOver
@@ -63,6 +64,7 @@ fun MeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val graph = remember(context) { (context.applicationContext as OpenReaderApp).graph }
     val wifiOnly by graph.store.wifiOnlyCache.collectAsStateWithLifecycle(initialValue = true)
+    val httpsOnly by graph.store.httpsOnly.collectAsStateWithLifecycle(initialValue = false)
 
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -149,6 +151,30 @@ fun MeScreen(
                     checked = wifiOnly,
                     onCheckedChange = { enabled ->
                         scope.launch { graph.store.setWifiOnlyCache(enabled) }
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("仅允许 HTTPS 访问", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        "开启后拦截所有 http 明文网页与抓取，提升传输安全；默认关闭以兼容 http 小说站",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = httpsOnly,
+                    onCheckedChange = { enabled ->
+                        scope.launch { graph.store.setHttpsOnly(enabled) }
                     }
                 )
             }

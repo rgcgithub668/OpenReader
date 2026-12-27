@@ -29,14 +29,49 @@ jobs:
       - name: Accept Android SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
-
-      - name: Verify APK
+      - name: Prepare release signing keystore
+        env:
+          OR_KEYSTORE_BASE64: ${{ secrets.OR_KEYSTORE_BASE64 }}
+          OR_KEYSTORE_PASSWORD: ${{ secrets.OR_KEYSTORE_PASSWORD }}
+          OR_KEY_ALIAS: ${{ secrets.OR_KEY_ALIAS }}
+          OR_KEY_PASSWORD: ${{ secrets.OR_KEY_PASSWORD }}
         run: |
           set -e
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          OUT=app/build/outputs/apk/debug/verification.txt
+          if [ -n "$OR_KEYSTORE_BASE64" ]; then
+            echo "Using repository secret keystore"
+            echo "$OR_KEYSTORE_BASE64" | base64 -d > app/release.keystore
+            echo "OR_KEYSTORE=app/release.keystore" >> "$GITHUB_ENV"
+            echo "OR_KEYSTORE_PASSWORD=${OR_KEYSTORE_PASSWORD:-openreader}" >> "$GITHUB_ENV"
+            echo "OR_KEY_ALIAS=${OR_KEY_ALIAS:-openreader}" >> "$GITHUB_ENV"
+            echo "OR_KEY_PASSWORD=${OR_KEY_PASSWORD:-$OR_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
+          else
+            echo "No signing secret configured; generating one-off release keystore for this build"
+            keytool -genkeypair -v -keystore app/release.keystore \
+              -storetype PKCS12 -storepass openreader -keypass openreader \
+              -alias openreader -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=OpenReader CI, OU=OpenReader, O=OpenReader, L=Local, ST=Local, C=CN" > /dev/null
+            echo "OR_KEYSTORE=app/release.keystore" >> "$GITHUB_ENV"
+            echo "OR_KEYSTORE_PASSWORD=openreader" >> "$GITHUB_ENV"
+            echo "OR_KEY_ALIAS=openreader" >> "$GITHUB_ENV"
+            echo "OR_KEY_PASSWORD=openreader" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build release APK (R8 minify + shrink resources)
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: ClamAV antivirus scan
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clamav > /dev/null
+          sudo freshclam --quiet || echo "freshclam unavailable; using bundled signatures"
+          clamscan --infected --no-summary app/build/outputs/apk/release/app-release.apk | tee app/build/outputs/apk/release/clamav.txt
+
+      - name: Verify release APK
+        run: |
+          set -e
+          APK=app/build/outputs/apk/release/app-release.apk
+          OUT=app/build/outputs/apk/release/verification.txt
           test -s "$APK"
           BT="$ANDROID_HOME/build-tools/34.0.0"
           {
@@ -52,22 +87,29 @@ jobs:
             "$BT/aapt" dump xmltree "$APK" AndroidManifest.xml
             echo "=== APKSIGNER VERIFY ==="
             "$BT/apksigner" verify --verbose "$APK" 2>&1 || true
+            echo "=== SIGNING CERTIFICATE ==="
+            "$BT/apksigner" verify --print-certs "$APK" 2>&1 || true
+            echo "=== ZIPALIGN ==="
+            "$BT/zipalign" -c -v 4 "$APK" | tail -3
             echo "=== ZIP ENTRIES ==="
-            unzip -l "$APK" | head -60
+            unzip -l "$APK"
+            echo "=== CLAMAV SCAN ==="
+            cat app/build/outputs/apk/release/clamav.txt
           } > "$OUT" 2>&1
           cat "$OUT"
 
-      - name: Upload APK artifact
+      - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: OpenReader-debug-apk
+          name: OpenReader-release-apk
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/debug/verification.txt
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/apk/release/verification.txt
+            app/build/outputs/apk/release/clamav.txt
           if-no-files-found: error
 
       - name: Publish release APK on tag
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: app/build/outputs/apk/release/app-release.apk

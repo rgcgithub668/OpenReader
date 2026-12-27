@@ -32,6 +32,7 @@ class AppStore(context: Context) {
     private val readerSettingsKey = stringPreferencesKey("reader_settings_json")
     private val searchEngineKey = stringPreferencesKey("search_engine")
     private val wifiOnlyKey = booleanPreferencesKey("wifi_only_cache")
+    private val httpsOnlyKey = booleanPreferencesKey("https_only")
     private val normalizerConfigKey = stringPreferencesKey("normalizer_config_json")
     private val migratedKey = booleanPreferencesKey("migrated_v1")
 
@@ -99,6 +100,10 @@ class AppStore(context: Context) {
     // ---------- 缓存设置 ----------
     val wifiOnlyCache: Flow<Boolean> = ds.data.map { it[wifiOnlyKey] ?: true }
     suspend fun setWifiOnlyCache(enabled: Boolean) = ds.edit { it[wifiOnlyKey] = enabled }
+
+    /** 仅允许 HTTPS 访问：开启后拦截所有 http 明文链接（默认关闭以兼容 http 小说站）。 */
+    val httpsOnly: Flow<Boolean> = ds.data.map { it[httpsOnlyKey] ?: false }
+    suspend fun setHttpsOnly(enabled: Boolean) = ds.edit { it[httpsOnlyKey] = enabled }
 
     // ---------- 朗读规范化 ----------
     val normalizerConfig: Flow<NormalizeConfig> = ds.data.map { prefs ->

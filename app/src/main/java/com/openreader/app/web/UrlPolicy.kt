@@ -34,6 +34,10 @@ object UrlPolicy {
         }
     }
 
+    /** 按安全设置校验链接：httpsOnly=true 时仅放行 https。 */
+    fun isAllowed(url: String, httpsOnly: Boolean): Boolean =
+        isHttpUrl(url) && (!httpsOnly || url.trim().startsWith("https://", ignoreCase = true))
+
     /** 搜索框输入判定：合法的 http(s) 链接或裸域名（如 example.com/1.html）。 */
     fun isUrlOrDomain(text: String): Boolean {
         val t = text.trim()

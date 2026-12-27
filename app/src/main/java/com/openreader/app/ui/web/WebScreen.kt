@@ -90,6 +90,7 @@ fun WebScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val httpsOnly by viewModel.httpsOnly.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -285,8 +286,9 @@ fun WebScreen(
                             request: WebResourceRequest?
                         ): Boolean {
                             val target = request?.url?.toString() ?: return false
-                            // 只允许 http/https 导航，拦截 file://、content://、javascript:、intent: 等
-                            return !UrlPolicy.isHttpUrl(target)
+                            // 只允许 http/https 导航；开启仅 HTTPS 时拦截明文 http；
+                            // 同时拦截 file://、content://、javascript:、intent: 等
+                            return !UrlPolicy.isAllowed(target, httpsOnly)
                         }
 
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -345,7 +347,7 @@ fun WebScreen(
                 }
             },
             update = { view ->
-                if (view.url == null && initialUrl.isNotBlank()) {
+                if (view.url == null && initialUrl.isNotBlank() && UrlPolicy.isAllowed(initialUrl, httpsOnly)) {
                     view.loadUrl(initialUrl)
                 }
             }

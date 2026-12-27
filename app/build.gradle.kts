@@ -21,9 +21,21 @@ android {
         }
     }
 
+    signingConfigs {
+        create("release") {
+            val ks = System.getenv("OR_KEYSTORE") ?: "release.keystore"
+            storeFile = file(ks)
+            storePassword = System.getenv("OR_KEYSTORE_PASSWORD") ?: "openreader"
+            keyAlias = System.getenv("OR_KEY_ALIAS") ?: "openreader"
+            keyPassword = System.getenv("OR_KEY_PASSWORD") ?: "openreader"
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

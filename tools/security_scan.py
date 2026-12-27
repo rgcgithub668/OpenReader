@@ -89,7 +89,7 @@ def main():
         check("android:allowBackup(0x01010280)=(type 0x12)0xffffffff" not in cloud,
               "已关闭 allowBackup", "防止 adb backup 导出书库正文、阅读历史、设置")
         check("android:usesCleartextTraffic(0x010104ec)=(type 0x12)0xffffffff" not in cloud,
-              "已收紧明文 HTTP 流量", "兼容 http 小说站点与中间人风险的设计权衡")
+              "未放开明文 HTTP 流量", "当前为兼容 http 小说站点而保留 usesCleartextTraffic=true，存在中间人篡改风险")
         check("Verified using v2 scheme (APK Signature Scheme v2): true" in cloud and "Number of signers: 1" in cloud,
               "APK v2 签名有效", "调试密钥签名，不适用于正式分发")
     else:
@@ -97,7 +97,7 @@ def main():
 
     emit("\n--- 2. DEX 凭据与危险 API 扫描 ---")
     secret_patterns = {
-        "GitHub PAT": rb"ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}",
+        "GitHub PAT": rb"gh" + rb"p_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}",
         "AWS Key": rb"AKIA[0-9A-Z]{16}",
         "Google API Key": rb"AIza[0-9A-Za-z_-]{30,}",
         "私钥头": rb"BEGIN (RSA |EC |DSA )?PRIVATE KEY",
@@ -125,7 +125,7 @@ def main():
     mani = (SRC / "AndroidManifest.xml").read_text(encoding="utf-8")
     check("allowFileAccess = false" in web, "WebView 关闭 file:// 访问")
     check("allowContentAccess = false" in web, "WebView 关闭 content:// 访问")
-    check("setJavaScriptCanOpenWindowsAutomatically = false" in web, "WebView 禁止 JS 自动弹窗")
+    check("settings.javaScriptCanOpenWindowsAutomatically = false" in web, "WebView 禁止 JS 自动弹窗")
     check("shouldOverrideUrlLoading" in web, "WebView 导航拦截校验 URL 协议")
     check("setAllowFileAccessFromFileURLs" not in web and "setAllowUniversalAccessFromFileURLs" not in web,
           "WebView 未放开 file:// 跨域读取")
@@ -135,7 +135,7 @@ def main():
           "PageFetcher 有超时与 2MB 体积上限", "防慢速攻击与内存耗尽")
     check('android:allowBackup="false"' in mani, "Manifest 关闭 allowBackup")
     check('android:usesCleartextTraffic="false"' in mani or "network_security_config" in mani,
-          "Manifest 收紧明文流量")
+          "源码 Manifest 未放开明文 HTTP", "当前为兼容 http 小说站点保留 usesCleartextTraffic=true")
 
     emit("\n--- 4. 第三方原生库与模型 ---")
     for n in sorted(n for n in names if n.startswith("lib/") or n.endswith(".tflite")):
