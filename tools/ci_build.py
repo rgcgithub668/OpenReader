@@ -136,7 +136,8 @@ def push_files(owner, repo_name, branch, token):
         content = base64.b64encode(path.read_bytes()).decode("ascii")
         blob = api("POST", f"{base}/git/blobs",
                    {"content": content, "encoding": "base64"}, token=token)
-        tree.append({"path": rel, "mode": "100644", "type": "blob", "sha": blob["sha"]})
+        mode = "100755" if rel == "gradlew" or rel.endswith(".sh") else "100644"
+        tree.append({"path": rel, "mode": mode, "type": "blob", "sha": blob["sha"]})
     created = api("POST", f"{base}/git/trees", {"tree": tree}, token=token)
     parents = []
     try:
@@ -162,6 +163,29 @@ def push_files(owner, repo_name, branch, token):
             {"ref": branch}, expect=(204,), token=token)
         print("[2/5] 已通过 workflow_dispatch 触发构建", flush=True)
     return dt.datetime.now(dt.timezone.utc)
+
+
+def fetch_job_logs(base, job_id, token):
+    """GitHub job logs 会 302 到 Azure 存储，跳转时不能携带 Authorization 头。"""
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "OpenReader-CI-Builder/1.0",
+    }
+    req = urllib.request.Request(f"{API}{base}/actions/jobs/{job_id}/logs", headers=headers)
+    loc = None
+    try:
+        resp = NO_REDIRECT.open(req, timeout=60)
+        loc = resp.headers.get("Location")
+        resp.close()
+        if not loc:
+            return resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        loc = e.headers.get("Location")
+        if not loc:
+            return e.read().decode("utf-8", "replace")
+    with urllib.request.urlopen(urllib.request.Request(loc), timeout=120) as r:
+        return r.read().decode("utf-8", "replace")
 
 
 def wait_run(owner, repo_name, since, token, max_wait=2400):
@@ -190,8 +214,8 @@ def wait_run(owner, repo_name, since, token, max_wait=2400):
                         if job.get("conclusion") != "success":
                             print(f"--- job: {job['name']} ({job['conclusion']}) ---", flush=True)
                             try:
-                                log = api("GET", f"{base}/actions/jobs/{job['id']}/logs", token=token)
-                                print("\n".join(str(log).splitlines()[-120:]), flush=True)
+                                log = fetch_job_logs(base, job["id"], token)
+                                print("\n".join(log.splitlines()[-160:]), flush=True)
                             except Exception as ex:
                                 print(f"无法读取日志：{ex}", flush=True)
                     die("CI 构建未成功，按上方日志修复后重跑")
