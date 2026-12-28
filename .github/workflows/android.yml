@@ -64,7 +64,18 @@ jobs:
           set -e
           sudo apt-get update -qq
           sudo apt-get install -y -qq clamav > /dev/null
-          sudo freshclam --quiet || echo "freshclam unavailable; using bundled signatures"
+          # apt 安装会拉起 clamav-freshclam 服务并占用日志锁，先停掉再手动更新病毒库
+          sudo systemctl stop clamav-freshclam.service 2>/dev/null || sudo service clamav-freshclam stop 2>/dev/null || true
+          sudo pkill -x freshclam 2>/dev/null || true
+          for i in 1 2 3; do
+            sudo freshclam --quiet --log=/tmp/freshclam.log && break || sleep 5
+          done
+          ls -la /var/lib/clamav || true
+          if ! ls /var/lib/clamav/*.cvd /var/lib/clamav/*.cld >/dev/null 2>&1; then
+            echo "ClamAV signature database unavailable" >&2
+            sudo tail -20 /tmp/freshclam.log || true
+            exit 1
+          fi
           OUT=app/build/outputs/apk/release/clamav.txt
           set +e
           clamscan --infected --no-summary app/build/outputs/apk/release/app-release.apk | tee "$OUT"
