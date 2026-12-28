@@ -40,7 +40,7 @@ jobs:
           if [ -n "$OR_KEYSTORE_BASE64" ]; then
             echo "Using repository secret keystore"
             echo "$OR_KEYSTORE_BASE64" | base64 -d > app/release.keystore
-            echo "OR_KEYSTORE=app/release.keystore" >> "$GITHUB_ENV"
+            echo "OR_KEYSTORE=release.keystore" >> "$GITHUB_ENV"
             echo "OR_KEYSTORE_PASSWORD=${OR_KEYSTORE_PASSWORD:-openreader}" >> "$GITHUB_ENV"
             echo "OR_KEY_ALIAS=${OR_KEY_ALIAS:-openreader}" >> "$GITHUB_ENV"
             echo "OR_KEY_PASSWORD=${OR_KEY_PASSWORD:-$OR_KEYSTORE_PASSWORD}" >> "$GITHUB_ENV"
@@ -50,7 +50,7 @@ jobs:
               -storetype PKCS12 -storepass openreader -keypass openreader \
               -alias openreader -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=OpenReader CI, OU=OpenReader, O=OpenReader, L=Local, ST=Local, C=CN" > /dev/null
-            echo "OR_KEYSTORE=app/release.keystore" >> "$GITHUB_ENV"
+            echo "OR_KEYSTORE=release.keystore" >> "$GITHUB_ENV"
             echo "OR_KEYSTORE_PASSWORD=openreader" >> "$GITHUB_ENV"
             echo "OR_KEY_ALIAS=openreader" >> "$GITHUB_ENV"
             echo "OR_KEY_PASSWORD=openreader" >> "$GITHUB_ENV"

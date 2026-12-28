@@ -86,7 +86,7 @@ app\build\outputs\apk\debug\app-debug.apk
   （`adb` 在 `C:\Users\<用户名>\AppData\Local\Android\Sdk\platform-tools\`）
 - **拷贝安装**：把 APK 发到手机，点开安装，按提示允许“安装未知来源应用”。
 
-> Debug 版 APK 已用调试证书签名，可直接安装使用。若要长期发布/分享，再在 `app\build.gradle.kts` 里配置 `signingConfigs` 生成正式签名的 release 包（当前 `assembleRelease` 产物为未签名包，不能直接安装）。
+> Debug 版 APK 已用调试证书签名，可直接安装使用。正式发布使用 release 构建：`app/build.gradle.kts` 已配置 `signingConfigs.release`、`isMinifyEnabled = true`（R8 混淆）与 `isShrinkResources = true`；执行 `gradlew.bat assembleRelease` 前需准备自己的 keystore，并通过环境变量 `OR_KEYSTORE`、`OR_KEYSTORE_PASSWORD`、`OR_KEY_ALIAS`、`OR_KEY_PASSWORD` 传入（路径相对 `app` 模块目录，默认读取 `app/release.keystore`）。
 
 ---
 
@@ -177,7 +177,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 3. 阅读页：点正文任意句可跳转朗读位置；点 **Aa** 调整字号、行距、段距、边距、字体、四种主题（纸白/羊皮/护眼绿/夜间）、滚动/翻页、亮度；顶栏 **目录** 可看每章缓存状态并切章；**设置** 打开听书设置（语速、音高、音量、音色与试听、定时停止）。
 4. 未缓存的网页章节会在正文区显示 **联网获取本章 / 加入缓存队列 / 缓存全书**；缓存进度与占用可在 **我的 → 离线缓存** 查看与管理。
 5. **书架** 页：顶部为「全部」与自定义分组标签（右上角「管理」可新建/编辑/解散分组，设置类型、排序、显示方式）；点封面右下角 `⋮`（列表视图为行尾 `⋮`）可管理所属书架或移出书架；右下角 `+` 导入本地 TXT / EPUB。
-6. **我的** 页：历史记录、离线缓存、书源管理、导入本地书籍、扫码/识图、朗读纠错与发音词典、仅 WiFi 缓存开关、关于与合规说明。书源页点 **添加示例** 可加入 Gutendex 公版书库、RSS 示例书源，或粘贴自定义 JSON 书源。
+6. **我的** 页：历史记录、离线缓存、书源管理、导入本地书籍、扫码/识图、朗读纠错与发音词典、仅 WiFi 缓存开关、**仅允许 HTTPS 访问**开关、关于与合规说明。书源页点 **添加示例** 可加入 Gutendex 公版书库、RSS 示例书源，或粘贴自定义 JSON 书源。
 
 ---
 
@@ -191,5 +191,7 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK` | 后台播放前台服务（媒体播放类型） |
 
 - 新增依赖：Room 2.6.1（KSP 1.9.24-1.0.20）、androidx.media 1.7.0、CameraX 1.3.4、ML Kit barcode-scanning 17.3.0（内置模型，无需 Play 服务）、Jsoup 1.17.2。
-- 离线静态校验脚本：在工程根目录执行 `python3 tools/validate.py`（检查 XML、括号配平、package 与 import 声明、统计行数），不需要 JDK。
-- 说明：本次代码在无 JDK / Android SDK 的环境中编写，已通过 `tools/validate.py` 静态校验，但**未在本机实际执行 Gradle 编译**；首次在 Android Studio 中同步时如遇个别 API 签名差异，按报错提示微调即可。
+- 离线校验脚本（均不需要 JDK）：`python3 tools/validate.py`（XML、括号配平、package 与 import 声明）、`python3 tools/verify_apk.py`（DEX 功能覆盖 T01–T20）、`python3 tools/security_scan.py`（Manifest / 权限 / 导出组件 / 凭据 / WebView 安全基线）、`python3 tools/antivirus_scan.py`（恶意权限与 API 特征、裸 IP、二进制完整性）。
+- CI 工作流 `.github/workflows/android.yml`：云端构建 release 包（R8 混淆 + 资源缩减 + 签名）、ClamAV 杀毒扫描、`aapt` / `apksigner` / `zipalign` 验证并上传产物；`tools/ci_build.py` 可一键触发并拉回产物。
+- 安全说明：WebView 已关闭 `file://` / `content://` 访问、禁止 JS 弹窗与网页权限申请、拦截非 http(s) 导航并禁混合内容；Manifest 已关闭 `allowBackup`；「仅允许 HTTPS 访问」开关可一键阻断所有明文 http 访问（默认关闭以兼容 http 小说站）。
+- 构建状态：debug 包已通过 GitHub Actions 云端真实编译与 14 引擎杀毒扫描；release 加固配置已落盘并通过静态校验，需在有有效 GitHub 凭据或本地 JDK 17 + SDK 34 的环境执行 `assembleRelease` 完成编译验证。
