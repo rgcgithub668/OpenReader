@@ -65,7 +65,20 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq clamav > /dev/null
           sudo freshclam --quiet || echo "freshclam unavailable; using bundled signatures"
-          clamscan --infected --no-summary app/build/outputs/apk/release/app-release.apk | tee app/build/outputs/apk/release/clamav.txt
+          OUT=app/build/outputs/apk/release/clamav.txt
+          set +e
+          clamscan --infected --no-summary app/build/outputs/apk/release/app-release.apk | tee "$OUT"
+          RC=${PIPESTATUS[0]}
+          set -e
+          if [ "$RC" -eq 0 ]; then
+            echo "clamscan exit=0: no infected files found" | tee -a "$OUT"
+          elif [ "$RC" -eq 1 ]; then
+            echo "clamscan exit=1: INFECTED FILES FOUND" | tee -a "$OUT"
+            exit 1
+          else
+            echo "clamscan exit=$RC: scan error" | tee -a "$OUT"
+            exit 1
+          fi
 
       - name: Verify release APK
         run: |
@@ -106,6 +119,7 @@ jobs:
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/release/verification.txt
             app/build/outputs/apk/release/clamav.txt
+            app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
 
       - name: Publish release APK on tag

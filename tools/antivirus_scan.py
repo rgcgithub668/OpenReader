@@ -58,9 +58,14 @@ def main():
         so_names = [n for n in names if n.endswith(".so")]
         bad_elf = [n for n in so_names if not z.read(n).startswith(b"\x7fELF")]
         # 高熵条目（>7.6，可能为加壳/加密载荷）
+        # AGP 生成的 baseline profile（assets/dexopt/baseline.prof/.profm）本身为紧凑二进制格式，
+        # 熵值天然偏高，属标准构建产物，不纳入告警。
+        baseline_profiles = {"assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm"}
         high_entropy = []
         for n in names:
             if n.endswith((".png", ".jpg", ".webp", ".tflite", ".so", ".dex", ".ttf")):
+                continue
+            if n in baseline_profiles:
                 continue
             data = z.read(n)
             if len(data) > 512 and entropy(data) > 7.6:
@@ -130,7 +135,8 @@ def main():
     verdict(not nested_apk, "无嵌套 APK / 植入载荷")
     verdict(not scripts, "无打包脚本或可执行文件")
     verdict(not high_entropy, "无异常高熵资源",
-            f"{len(high_entropy)} 项" if high_entropy else "0 项")
+            (f"{len(high_entropy)} 项: " + ", ".join(n for n, _, _ in high_entropy[:5])) if high_entropy
+            else "0 项（已豁免 AGP baseline profile）")
     verdict("Verified using v2 scheme (APK Signature Scheme v2): true" in cloud,
             "v2 签名有效", "v3/v3.1 与证书指纹见云端验证报告")
     if "SIGNING CERTIFICATE" in cloud:

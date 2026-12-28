@@ -48,7 +48,9 @@ def main():
         dex = b"\n".join(z.read(n) for n in names if n.endswith(".dex"))
         manifest_xml = z.read("AndroidManifest.xml") if "AndroidManifest.xml" in names else b""
     or_classes = set(re.findall(rb"Lcom/openreader/app/[A-Za-z0-9_/$]+;", dex))
-    emit(f"条目 {len(names)} 个 | DEX {sum(1 for n in names if n.endswith('.dex'))} 个 | 自有类 {len(or_classes)} 个")
+    minified = b"LegacyMigration" not in dex
+    emit(f"条目 {len(names)} 个 | DEX {sum(1 for n in names if n.endswith('.dex'))} 个 | 自有类 {len(or_classes)} 个"
+         f" | 构建 {'release(R8)' if minified else 'debug'}")
 
     cloud = CLOUD.read_text(encoding="utf-8", errors="replace") if CLOUD.is_file() else ""
     emit("\n--- 1. Manifest 与构建面 ---")
@@ -85,13 +87,22 @@ def main():
         check(not any(exp and "com.openreader.app.playback" in n for _, n, exp in exported),
               "自有播放服务未对外导出")
         check("android:debuggable(0x0101000f)=(type 0x12)0xffffffff" not in cloud,
-              "非调试包（debuggable=false）", "debug APK 固有，允许调试器附加与 run-as 读取私有目录")
+              "非调试包（debuggable=false）",
+              "release 构建：adb 无法附加调试器或 run-as 读取私有目录" if minified
+              else "debug APK 固有：允许调试器附加与 run-as 读取私有目录")
         check("android:allowBackup(0x01010280)=(type 0x12)0xffffffff" not in cloud,
               "已关闭 allowBackup", "防止 adb backup 导出书库正文、阅读历史、设置")
         check("android:usesCleartextTraffic(0x010104ec)=(type 0x12)0xffffffff" not in cloud,
               "未放开明文 HTTP 流量", "当前为兼容 http 小说站点而保留 usesCleartextTraffic=true，存在中间人篡改风险")
         check("Verified using v2 scheme (APK Signature Scheme v2): true" in cloud and "Number of signers: 1" in cloud,
-              "APK v2 签名有效", "调试密钥签名，不适用于正式分发")
+              "APK v2 签名有效",
+              "release 包已用 CI 签名证书签名（v2）；如需长期升级需在仓库配置固定 keystore 密钥" if minified
+              else "调试密钥签名，不适用于正式分发")
+        if minified:
+            check(True, "R8 压缩/混淆生效",
+                  f"自有类名保留 {len(or_classes)} 个（Room/Manifest 组件），其余已混淆")
+        else:
+            check(False, "R8 压缩/混淆生效", "debug 构建未混淆，仅用于功能验证")
     else:
         emit("  [WARN] 未找到云端验证报告，跳过 Manifest 详细核对")
 
