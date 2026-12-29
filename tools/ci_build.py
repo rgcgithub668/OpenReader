@@ -27,6 +27,7 @@ API = "https://api.github.com"
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = ROOT / "OpenReader"
 OUT_DIR = ROOT / "OpenReader-ci-output"
+STATE = OUT_DIR / "state.json"
 EXCLUDE_DIRS = {".git", "build", ".gradle", ".idea", "__pycache__"}
 EXCLUDE_FILES = {".DS_Store", "local.properties"}
 
@@ -63,16 +64,26 @@ def api(method, path, body=None, expect=(200, 201, 202, 204), token=None):
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            raw = resp.read()
-            parsed = json.loads(raw.decode("utf-8")) if raw else None
-            if resp.status not in expect:
-                die(f"{method} {path} 返回 {resp.status}: {str(parsed)[:600]}")
-            return parsed
-    except urllib.error.HTTPError as e:
-        raw = e.read().decode("utf-8", "replace")
-        raise GitHubError({"status": e.code, "method": method, "path": path, "body": raw[:800]})
+    last_err = None
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(req, timeout=45) as resp:
+                raw = resp.read()
+                parsed = json.loads(raw.decode("utf-8")) if raw else None
+                if resp.status not in expect:
+                    die(f"{method} {path} 返回 {resp.status}: {str(parsed)[:600]}")
+                return parsed
+        except urllib.error.HTTPError as e:
+            raw = e.read().decode("utf-8", "replace")
+            err = GitHubError({"status": e.code, "method": method, "path": path, "body": raw[:800]})
+            # 仅对 5xx/429 重试；4xx 属于确定性问题，直接抛出
+            if e.code < 500 and e.code != 429:
+                raise err
+            last_err = err
+        except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+            last_err = e
+        time.sleep(2 + attempt * 2)
+    raise last_err if isinstance(last_err, Exception) else RuntimeError(f"{method} {path} failed")
 
 
 def collect_files():
@@ -188,12 +199,13 @@ def fetch_job_logs(base, job_id, token):
         return r.read().decode("utf-8", "replace")
 
 
-def wait_run(owner, repo_name, since, token, max_wait=2400):
-    print("[3/5] 等待 GitHub Actions 构建（首次需下载 Gradle 与依赖，约 5-12 分钟）", flush=True)
+def poll_run(owner, repo_name, since, token, max_wait=35):
+    """单次轮询（最长 max_wait 秒）：返回 (status, run_id)，status ∈ success/failed/pending。"""
+    print("[3/5] 轮询 GitHub Actions 构建状态", flush=True)
     base = f"/repos/{owner}/{repo_name}"
     deadline = time.time() + max_wait
     run_id = None
-    while time.time() < deadline:
+    while True:
         runs = api("GET", f"{base}/actions/runs?per_page=10", token=token)
         candidates = []
         for r in runs.get("workflow_runs", []):
@@ -218,10 +230,22 @@ def wait_run(owner, repo_name, since, token, max_wait=2400):
                                 print("\n".join(log.splitlines()[-160:]), flush=True)
                             except Exception as ex:
                                 print(f"无法读取日志：{ex}", flush=True)
-                    die("CI 构建未成功，按上方日志修复后重跑")
-                return run_id
-        time.sleep(20)
-    die(f"等待构建超时（{max_wait}s）" + (f"，run_id={run_id}" if run_id else ""))
+                    return "failed", run_id
+                return "success", run_id
+        if time.time() >= deadline:
+            return "pending", run_id
+        time.sleep(8)
+
+
+def wait_run(owner, repo_name, since, token, max_wait=2400):
+    deadline = time.time() + max_wait
+    while time.time() < deadline:
+        status, run_id = poll_run(owner, repo_name, since, token, max_wait=min(35, max(1, deadline - time.time())))
+        if status == "success":
+            return run_id
+        if status == "failed":
+            die("CI 构建未成功，按上方日志修复后重跑")
+    die(f"等待构建超时（{max_wait}s）")
 
 
 def download_artifact(owner, repo_name, run_id, token):
@@ -268,10 +292,23 @@ def download_artifact(owner, repo_name, run_id, token):
     return target, verify
 
 
+def load_state():
+    if STATE.is_file():
+        return json.loads(STATE.read_text(encoding="utf-8"))
+    return {}
+
+
+def save_state(state):
+    STATE.write_text(json.dumps(state), encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description="OpenReader CI 出包")
     parser.add_argument("--repo", default=os.environ.get("GITHUB_REPO", ""),
                         help="方案 B 的已有仓库，格式 owner/repo")
+    parser.add_argument("--step", choices=["all", "push", "wait", "download"], default="all",
+                        help="分步执行：push 推送代码 / wait 轮询一次 / download 下载产物（默认 all）")
+    parser.add_argument("--wait-seconds", type=int, default=35, help="wait 步骤单次最长等待秒数")
     args = parser.parse_args()
     token = os.environ.get("GITHUB_TOKEN", "").strip()
     if not token:
@@ -284,6 +321,30 @@ def main():
         if len(parts) != 2 or not all(parts):
             die("GITHUB_REPO 格式应为 owner/repo")
         owner_arg, repo_arg = parts
+    if args.step == "push":
+        owner, repo_name, branch = ensure_repo(token, owner_arg, repo_arg)
+        since = push_files(owner, repo_name, branch, token)
+        save_state({"owner": owner, "repo": repo_name, "branch": branch, "since": since.isoformat()})
+        print("STEP_PUSH_OK", flush=True)
+        return
+    if args.step == "wait":
+        state = load_state()
+        if not state.get("since"):
+            die("缺少推送状态，先执行 --step push")
+        since = dt.datetime.fromisoformat(state["since"])
+        status, run_id = poll_run(state["owner"], state["repo"], since, token, max_wait=args.wait_seconds)
+        if run_id:
+            state["run_id"] = run_id
+            save_state(state)
+        print(f"STEP_WAIT_{status.upper()}", flush=True)
+        sys.exit(0 if status == "success" else (2 if status == "pending" else 1))
+    if args.step == "download":
+        state = load_state()
+        if not state.get("run_id"):
+            die("缺少 run_id，先执行 --step wait 直到构建完成")
+        apk, verify = download_artifact(state["owner"], state["repo"], state["run_id"], token)
+        print("[5/5] CI 出包完成", flush=True)
+        return
     owner, repo_name, branch = ensure_repo(token, owner_arg, repo_arg)
     since = push_files(owner, repo_name, branch, token)
     run_id = wait_run(owner, repo_name, since, token)

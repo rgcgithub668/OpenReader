@@ -67,11 +67,16 @@ jobs:
           # apt 安装会拉起 clamav-freshclam 服务并占用日志锁，先停掉再手动更新病毒库
           sudo systemctl stop clamav-freshclam.service 2>/dev/null || sudo service clamav-freshclam stop 2>/dev/null || true
           sudo pkill -x freshclam 2>/dev/null || true
+          # freshclam 下载完病毒库后因找不到 clamd.conf 会返回 1，这里以病毒库文件是否落盘为准
           for i in 1 2 3; do
-            sudo freshclam --quiet --log=/tmp/freshclam.log && break || sleep 5
+            sudo freshclam --quiet --log=/tmp/freshclam.log || true
+            if find /var/lib/clamav -maxdepth 1 \( -name '*.cvd' -o -name '*.cld' \) | grep -q .; then
+              break
+            fi
+            sleep 5
           done
           ls -la /var/lib/clamav || true
-          if ! ls /var/lib/clamav/*.cvd /var/lib/clamav/*.cld >/dev/null 2>&1; then
+          if ! find /var/lib/clamav -maxdepth 1 \( -name '*.cvd' -o -name '*.cld' \) | grep -q .; then
             echo "ClamAV signature database unavailable" >&2
             sudo tail -20 /tmp/freshclam.log || true
             exit 1
